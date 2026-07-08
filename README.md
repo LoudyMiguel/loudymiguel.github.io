@@ -31,7 +31,8 @@ backdrop, and staggered scroll animations. No build step; deploys straight to Gi
 
 ## 🛠 Tech
 Vanilla **HTML / CSS / JavaScript** · Tailwind (CDN, layout utilities) ·
-**GSAP + ScrollTrigger** (animations, via CDN) · EmailJS ·
+**GSAP + ScrollTrigger** (animations, via CDN) · **Three.js** (interactive 3D hero
+element — open-source WebGL, via CDN) · EmailJS ·
 Google Fonts (Syne · Manrope · JetBrains Mono).
 
 ## ▶️ Run locally
@@ -47,7 +48,7 @@ python -m http.server 5500
 ## ✅ Before you go live — checklist
 - [ ] Finish EmailJS keys in `js/main.js` (see **EMAILJS_SETUP.md**)
 - [ ] (Optional) Add résumé PDF at `assets/Loudy_Miguel_Torrejas_CV.pdf`
-- [ ] (Optional) Swap the `LMT` monogram for a profile photo (see **DEPLOY.md**)
+- [ ] (Optional) The hero shows an interactive Three.js 3D object; swap it for a profile photo if preferred (see **DEPLOY.md**)
 - [ ] Push to `loudymiguel.github.io` and enable Pages (see **DEPLOY.md**)
 
 ## 🧩 Editing content

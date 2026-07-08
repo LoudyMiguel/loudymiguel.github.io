@@ -11,7 +11,7 @@
     style-src 'self' 'unsafe-inline' https://fonts.googleapis.com;
     font-src 'self' https://fonts.gstatic.com;
     img-src 'self' data:;
-    connect-src 'self' https://api.emailjs.com;
+    connect-src 'self' https://api.emailjs.com https://cdn.jsdelivr.net;
     form-action 'self';
     base-uri 'self';
     object-src 'none';
@@ -44,13 +44,15 @@
   <!-- Tailwind (utility layout) -->
   <script src="https://cdn.tailwindcss.com"></script>
 
-  <link rel="stylesheet" href="css/style.css?v=11" />
+  <link rel="stylesheet" href="css/style.css?v=12" />
 </head>
 <body>
 
   <!-- Atmosphere -->
   <div class="bg-aurora"></div>
   <div class="bg-grid"></div>
+  <!-- Interactive 3D robot — Three.js (open-source WebGL). Turns as you scroll & follows the cursor. -->
+  <canvas id="bg3d" class="bg-3d" aria-hidden="true"></canvas>
   <div class="bg-grain"></div>
   <div class="cursor-glow" id="cursorGlow" aria-hidden="true"></div>
   <div class="scroll-progress" id="scrollProgress"></div>
@@ -444,6 +446,168 @@
 
   <!-- EmailJS SDK -->
   <script src="https://cdn.jsdelivr.net/npm/@emailjs/browser@4/dist/email.min.js"></script>
-  <script src="js/main.js?v=11"></script>
+  <script src="js/main.js?v=12"></script>
+
+  <!-- ===================== INTERACTIVE 3D BACKGROUND (Three.js — open-source WebGL) ===================== -->
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+      "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+    }
+  }
+  </script>
+  <script type="module">
+    import * as THREE from 'three';
+    import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+
+    const canvas = document.getElementById('bg3d');
+    // Bail out gracefully if WebGL is unavailable
+    let gl = null;
+    try { gl = canvas && canvas.getContext('webgl2') || canvas.getContext('webgl'); } catch (_) {}
+
+    if (canvas && gl) {
+      const ACCENT  = 0xc6f84a; // electric lime — matches --accent
+      const ACCENT2 = 0x34e3c8; // teal — matches --accent-2
+      const reduce  = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+      const scene    = new THREE.Scene();
+      const camera   = new THREE.PerspectiveCamera(38, window.innerWidth / window.innerHeight, 0.1, 100);
+      camera.position.set(0, 1.4, 8);
+
+      const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+      renderer.outputColorSpace = THREE.SRGBColorSpace;
+
+      // Lighting — lean, moody, accent-tinted
+      scene.add(new THREE.HemisphereLight(0xbfe36a, 0x0a0c0a, 1.1));
+      const key = new THREE.DirectionalLight(0xffffff, 2.2); key.position.set(4, 6, 5);  scene.add(key);
+      const rim = new THREE.DirectionalLight(ACCENT2, 2.4);  rim.position.set(-5, 2, -4); scene.add(rim);
+      const glow = new THREE.PointLight(ACCENT, 3, 20);      glow.position.set(0, 2, 3);  scene.add(glow);
+
+      // The robot lives inside a pivot so scroll/mouse rotate it cleanly around its center
+      const pivot = new THREE.Group();
+      // Bottom-right of the viewport: visible as a "mascot", clear of the top-left headline.
+      // Tweak these live in the console via window.__bg3d.position.set(x, y, z)
+      pivot.position.set(2.9, -1.5, 0.8);
+      scene.add(pivot);
+      window.__bg3d = pivot; // handle for quick tweaking in the console
+
+      let mixer = null, actions = {}, current = null, robot = null;
+
+      function play(name, fade = 0.4) {
+        const next = actions[name];
+        if (!next || next === current) return;
+        next.reset().fadeIn(fade).play();
+        if (current) current.fadeOut(fade);
+        current = next;
+      }
+
+      new GLTFLoader().load(
+        'https://cdn.jsdelivr.net/gh/mrdoob/three.js@r160/examples/models/gltf/RobotExpressive/RobotExpressive.glb',
+        (gltf) => {
+          robot = gltf.scene;
+          robot.scale.setScalar(0.72);
+          robot.position.y = -1.3;
+          robot.traverse((o) => { if (o.isMesh) o.frustumCulled = false; });
+          pivot.add(robot);
+
+          mixer = new THREE.AnimationMixer(robot);
+          gltf.animations.forEach((clip) => { actions[clip.name] = mixer.clipAction(clip); });
+          // RobotExpressive clips: Idle, Walking, Running, Dance, Wave, Jump, Yes, No, ...
+          play(reduce ? 'Idle' : 'Idle', 0);
+          if (!reduce) play('Wave', 0.2);
+        },
+        undefined,
+        (err) => console.warn('3D robot failed to load:', err)
+      );
+
+      // ---- Interaction ----
+      // 1) Cursor parallax  2) Scroll spins + changes the robot's pose
+      // 3) Click-drag on empty space to spin it yourself (with inertia), links/buttons still work
+      const mouse = { x: 0, y: 0 };
+      addEventListener('mousemove', (e) => {
+        mouse.x = (e.clientX / window.innerWidth)  * 2 - 1;
+        mouse.y = (e.clientY / window.innerHeight) * 2 - 1;
+      }, { passive: true });
+
+      let scrollN = 0, lastScrollY = window.scrollY, lastMove = performance.now();
+      function onScroll() {
+        const max = Math.max(1, document.documentElement.scrollHeight - window.innerHeight);
+        scrollN = window.scrollY / max;                 // 0 → 1 down the page
+        if (!reduce && mixer) {
+          const dy = Math.abs(window.scrollY - lastScrollY);
+          play(dy > 42 ? 'Running' : (scrollN > 0.66 ? 'Dance' : 'Walking'), 0.35);
+          lastScrollY = window.scrollY;
+          lastMove = performance.now();
+        }
+      }
+      addEventListener('scroll', onScroll, { passive: true });
+
+      // Drag-to-rotate (mouse only — leaves touch scrolling untouched)
+      let dragging = false, px = 0, py = 0;
+      let yaw = 0, pitch = 0, vYaw = 0, vPitch = 0;
+      const interactive = 'a,button,input,textarea,select,label,.nav,.mobile-menu,.filter';
+      addEventListener('pointerdown', (e) => {
+        if (e.pointerType !== 'mouse' || e.button !== 0) return;
+        if (e.target.closest && e.target.closest(interactive)) return;
+        dragging = true; px = e.clientX; py = e.clientY; vYaw = vPitch = 0;
+        document.body.classList.add('grabbing-3d');
+      });
+      addEventListener('pointermove', (e) => {
+        if (!dragging) return;
+        vYaw = (e.clientX - px) * 0.01; vPitch = (e.clientY - py) * 0.01;
+        px = e.clientX; py = e.clientY;
+        yaw += vYaw; pitch = Math.max(-0.6, Math.min(0.6, pitch + vPitch));
+        if (!reduce && mixer) { play('Dance', 0.3); lastMove = performance.now(); }
+      });
+      const endDrag = () => { dragging = false; document.body.classList.remove('grabbing-3d'); };
+      addEventListener('pointerup', endDrag);
+      addEventListener('pointercancel', endDrag);
+
+      function resize() {
+        const w = window.innerWidth, h = window.innerHeight;
+        renderer.setSize(w, h, false);
+        camera.aspect = w / h;
+        camera.updateProjectionMatrix();
+        // Narrow screens: pull the robot toward bottom-centre and shrink so it stays on screen
+        if (w < 820) { pivot.position.x = 0.6; pivot.scale.setScalar(0.82); }
+        else         { pivot.position.x = 2.9; pivot.scale.setScalar(1); }
+      }
+      addEventListener('resize', resize);
+      resize();
+
+      const clock = new THREE.Clock();
+      let running = true;
+      function frame() {
+        if (!running) return;
+        requestAnimationFrame(frame);
+        const dt = clock.getDelta();
+        if (mixer) mixer.update(dt);
+
+        // Inertia after releasing a drag
+        if (!dragging) {
+          yaw += vYaw; pitch = Math.max(-0.6, Math.min(0.6, pitch + vPitch));
+          vYaw *= 0.94; vPitch *= 0.94;
+        }
+        // Ease back to Idle shortly after scrolling / dragging stops
+        if (!reduce && mixer && current && performance.now() - lastMove > 900) play('Idle', 0.5);
+
+        // Compose: your drag (yaw/pitch) + scroll spin + cursor look-around
+        const targetY = yaw + scrollN * Math.PI * 2 + mouse.x * 0.45 - 0.4;
+        const targetX = pitch - mouse.y * 0.16;
+        pivot.rotation.y += (targetY - pivot.rotation.y) * 0.1;
+        pivot.rotation.x += (targetX - pivot.rotation.x) * 0.1;
+
+        renderer.render(scene, camera);
+      }
+      // Pause the loop when the tab is hidden
+      document.addEventListener('visibilitychange', () => {
+        running = !document.hidden;
+        if (running) { clock.getDelta(); frame(); }
+      });
+      frame();
+    }
+  </script>
 </body>
 </html>
