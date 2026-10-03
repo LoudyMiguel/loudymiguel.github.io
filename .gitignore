@@ -10,6 +10,15 @@ desktop.ini
 node_modules/
 .cache/
 
-# Local env (EmailJS keys live in js/main.js for this static site)
+# Local environment and server credentials
 .env
 .env.local
+dist/
+.env.*
+!.env.example
+test-results/
+playwright-report/
+.firebase/
+functions/.secret.local
+output/
+.claude/
